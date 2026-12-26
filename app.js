@@ -17,6 +17,8 @@ const APP = {
   clock: null,
   recovered: false,
   confirmClear: false,
+  confirmRemove: null,
+  sunnahError: null,
   notice: null,
   lastExport: null,
   installEvent: null,
@@ -67,6 +69,12 @@ function stateText(rec) {
   if (rec.t === 'o') bits.push('في وقتها');
   else if (rec.t === 'l') bits.push('خارج وقتها');
   return bits.length ? bits.join(' · ') : 'مسجلة';
+}
+
+function esc(text) {
+  return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
 }
 
 function pct(value) {
@@ -170,27 +178,37 @@ function pendingLine(key) {
   return `فاضل: ${missing.map((p) => D.PRAYER_LABELS[p]).join('، ')}`;
 }
 
-function sunnahKeys() {
-  const keys = [...S.RAWATIB_KEYS];
-  if (APP.data.settings.witr) keys.push('witr');
-  if (APP.data.settings.duha) keys.push('duha');
-  return keys;
-}
-
-function sunnahBlock(key) {
+function sunnahSection(key, isToday) {
   if (!APP.data.settings.sunnah) return '';
-  const day = S.getDay(APP.data, key);
-  const keys = sunnahKeys();
-  if (D.isRamadan(key)) keys.push('taraweeh');
-  const chips = keys.map((k) => {
-    const on = !!(day && day.n && day.n[k]);
-    const hint = k === 'taraweeh' ? '<span class="chip__hint">رمضان</span>' : '';
-    return `<button class="chip" data-act="toggle-sunnah" data-key="${key}" data-s="${k}" aria-pressed="${on}">
-      <span class="chip__tick">✓</span>${S.SUNNAH_LABELS[k]}${hint}
-    </button>`;
+  const items = S.sunnahForDay(APP.data, D.isRamadan(key));
+  const total = S.sunnahDayTotal(APP.data, key);
+  const totalLine = total
+    ? `${total} ${total === 1 ? 'سنة' : 'سنن'} ${isToday ? 'النهارده' : 'في اليوم ده'}`
+    : 'لسه مفيش سنة مسجلة';
+
+  const rows = items.map((item) => {
+    const count = S.sunnahCount(APP.data, key, item.id);
+    return `<div class="sunnah-row" data-id="${item.id}"${count ? ' data-on="1"' : ''}>
+      <span class="sunnah-row__main">
+        <span class="sunnah-row__name">${esc(item.name)}</span>
+        ${item.hint ? `<span class="sunnah-row__hint">${esc(item.hint)}</span>` : ''}
+      </span>
+      <span class="sunnah-row__count">${count || ''}</span>
+      <button class="step" data-act="sunnah-dec" data-key="${key}" data-id="${item.id}"
+        aria-label="قلل ${esc(item.name)}"${count ? '' : ' disabled'}>−</button>
+      <button class="step step--plus" data-act="sunnah-inc" data-key="${key}" data-id="${item.id}"
+        aria-label="زود ${esc(item.name)}">+</button>
+    </div>`;
   }).join('');
-  return `<div class="section-head"><h2>السنن</h2><span class="section-head__hint">اختياري</span></div>
-    <div class="chips">${chips}</div>`;
+
+  return `<div class="sunnah-head">
+      <div class="sunnah-head__text">
+        <h2>السنن</h2>
+        <p>${totalLine}</p>
+      </div>
+      <button class="addbtn" data-act="open-add-sunnah" aria-label="ضيف سنة من عندك">+</button>
+    </div>
+    <div class="sunnah-list">${rows}</div>`;
 }
 
 function dayView() {
@@ -200,7 +218,7 @@ function dayView() {
     ${hero(key)}
     ${prayerList(key)}
     <p class="fineprint" style="margin-top:12px">${pendingLine(key)}</p>
-    ${sunnahBlock(key)}`;
+    ${sunnahSection(key, isToday)}`;
 }
 
 function calendarView() {
@@ -352,6 +370,41 @@ function statsView() {
     </div>`;
   }).join('');
 
+  // Sunnah are counted, never scored: totals only, no targets or percentages.
+  const sunnahMonthFrom = D.monthStart(APP.today);
+  const sunnahDay = S.sunnahDayTotal(APP.data, APP.today);
+  const sunnahWeek = ST.sunnahTotals(APP.data, ST.weekStart(APP.today), APP.today).total;
+  const sunnahMonth = ST.sunnahTotals(APP.data, sunnahMonthFrom, APP.today).total;
+  const breakdown = ST.sunnahBreakdown(APP.data, sunnahMonthFrom, APP.today)
+    .filter((row) => row.count > 0)
+    .map((row) => ({ ...row, name: S.sunnahName(APP.data, row.id) }))
+    .filter((row) => row.name);
+
+  const sunnahStats = `<div class="section-head section-head--split"><h2>السنن</h2><span class="section-head__hint">عدد المرات، من غير أهداف</span></div>
+    <div class="statgrid">
+      <div class="statcard">
+        <div class="statcard__label">سنن النهارده</div>
+        <div class="statcard__value">${sunnahDay}<small>${sunnahDay === 1 ? 'سنة' : 'سنن'}</small></div>
+      </div>
+      <div class="statcard">
+        <div class="statcard__label">الأسبوع ده</div>
+        <div class="statcard__value">${sunnahWeek}<small>${sunnahWeek === 1 ? 'سنة' : 'سنن'}</small></div>
+        <div class="statcard__note">من السبت</div>
+      </div>
+      <div class="statcard statcard--wide">
+        <div class="statcard__label">الشهر ده</div>
+        <div class="statcard__value">${sunnahMonth}<small>${sunnahMonth === 1 ? 'سنة' : 'سنن'}</small></div>
+        <div class="statcard__note">${D.gregMonthLabel(D.monthKeyOf(APP.today))}</div>
+      </div>
+    </div>
+    <div class="section-head"><h2>تفصيل الشهر ده</h2></div>
+    ${breakdown.length
+      ? `<div class="sunnah-stats">${breakdown.map((row) => `<div class="sunnah-stat">
+          <span class="sunnah-stat__name">${esc(row.name)}</span>
+          <span class="sunnah-stat__count">${row.count}</span>
+        </div>`).join('')}</div>`
+      : '<p class="empty">لسه مفيش سنة مسجلة الشهر ده.</p>'}`;
+
   return `<div class="segments">${segments}</div>
   <div class="statgrid">
     <div class="statcard statcard--sage">
@@ -387,6 +440,8 @@ function statsView() {
 
   <div class="section-head"><h2>${year} شهر بشهر</h2><span class="section-head__hint">نسبة المسجل من الفائت</span></div>
   <div class="yearlist">${months}</div>
+
+  ${sunnahStats}
 
   <p class="fineprint">كل الأرقام دي محسوبة من السجل اللي على جهازك، ومفيش حاجة بتتبعت لأي مكان.</p>`;
 }
@@ -470,7 +525,35 @@ function render() {
 // Prayer sheet
 // ---------------------------------------------------------------------------
 
+function addSunnahSheet() {
+  const custom = APP.data.customSunnah || [];
+  const list = custom.map((c) => `<div class="custom-row">
+      <span class="custom-row__name">${esc(c.name)}</span>
+      <button class="custom-row__del${APP.confirmRemove === c.id ? ' is-armed' : ''}"
+        data-act="remove-custom" data-id="${c.id}">${APP.confirmRemove === c.id ? 'متأكد؟' : 'شيل'}</button>
+    </div>`).join('');
+
+  return `<div class="scrim" data-act="close-sheet"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="ضيف سنة">
+    <div class="sheet__grab"></div>
+    <div class="sheet__head">
+      <h2 class="sheet__title">ضيف سنة</h2>
+      <span class="sheet__date">بتتحفظ على جهازك</span>
+    </div>
+    <p class="sheet__label">اسم السنة</p>
+    <div class="addrow">
+      <input id="sunnah-name" type="text" maxlength="40" autocomplete="off"
+        placeholder="مثال: سنة صلاة التوبة" enterkeyhint="done">
+      <button class="btn btn--primary" data-act="add-custom">ضيف</button>
+    </div>
+    ${APP.sunnahError ? `<p class="sheet__error">${esc(APP.sunnahError)}</p>` : ''}
+    ${list ? `<p class="sheet__label">السنن اللي ضفتها</p><div class="custom-list">${list}</div>` : ''}
+    <div class="sheet__foot"><button class="btn" data-act="close-sheet">تم</button></div>
+  </div>`;
+}
+
 function sheetHtml() {
+  if (APP.sheet.type === 'add-sunnah') return addSunnahSheet();
   const { key, prayer } = APP.sheet;
   const day = S.getDay(APP.data, key);
   const rec = day && day.p ? day.p[prayer] : null;
@@ -532,8 +615,53 @@ function renderSheet() {
 // ---------------------------------------------------------------------------
 
 function openPrayer(key, prayer) {
-  APP.sheet = { key, prayer };
+  APP.sheet = { type: 'prayer', key, prayer };
   renderSheet();
+}
+
+function openAddSunnah() {
+  APP.sunnahError = null;
+  APP.confirmRemove = null;
+  APP.sheet = { type: 'add-sunnah' };
+  renderSheet();
+  const input = document.getElementById('sunnah-name');
+  if (input) setTimeout(() => input.focus(), 60);
+}
+
+function addCustomFromInput() {
+  const input = document.getElementById('sunnah-name');
+  const value = input ? input.value : '';
+  const res = S.addCustomSunnah(APP.data, value);
+  if (!res.ok) {
+    APP.sunnahError = res.error === 'duplicate'
+      ? 'السنة دي موجودة في القائمة خلاص.'
+      : res.error === 'full'
+        ? 'وصلت للحد الأقصى من السنن اللي تقدر تضيفها.'
+        : 'اكتب اسم السنة الأول.';
+    renderSheet();
+    return;
+  }
+  APP.sunnahError = null;
+  haptic();
+  commit();
+}
+
+function removeCustom(id) {
+  if (APP.confirmRemove !== id) {
+    APP.confirmRemove = id;
+    renderSheet();
+    setTimeout(() => {
+      if (APP.confirmRemove === id) {
+        APP.confirmRemove = null;
+        if (APP.sheet && APP.sheet.type === 'add-sunnah') renderSheet();
+      }
+    }, 5000);
+    return;
+  }
+  S.removeCustomSunnah(APP.data, id);
+  APP.confirmRemove = null;
+  haptic();
+  commit();
 }
 
 function closeSheet() {
@@ -666,14 +794,25 @@ function handleAction(act, el) {
       closeSheet();
       break;
     }
-    case 'toggle-sunnah': {
-      const day = S.getDay(APP.data, key);
-      const on = !!(day && day.n && day.n[el.dataset.s]);
-      S.setSunnah(APP.data, key, el.dataset.s, !on);
+    case 'sunnah-inc':
+      S.bumpSunnah(APP.data, key, el.dataset.id, 1);
       haptic();
       commit();
       break;
-    }
+    case 'sunnah-dec':
+      S.bumpSunnah(APP.data, key, el.dataset.id, -1);
+      haptic();
+      commit();
+      break;
+    case 'open-add-sunnah':
+      openAddSunnah();
+      break;
+    case 'add-custom':
+      addCustomFromInput();
+      break;
+    case 'remove-custom':
+      removeCustom(el.dataset.id);
+      break;
     case 'range':
       APP.range = el.dataset.val;
       render();
@@ -722,6 +861,7 @@ function exportJson() {
     exportedAt: new Date().toISOString(),
     days: APP.data.days,
     settings: APP.data.settings,
+    customSunnah: APP.data.customSunnah || [],
   };
   try {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -809,6 +949,10 @@ function boot() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && APP.sheet) closeSheet();
+    if (event.key === 'Enter' && event.target && event.target.id === 'sunnah-name') {
+      event.preventDefault();
+      addCustomFromInput();
+    }
   });
 
   window.addEventListener('beforeinstallprompt', (event) => {
