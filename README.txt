@@ -37,3 +37,8 @@ Notes for whoever deploys it:
 - Do not rename index.html or move app.js: sw.js lists the exact shell files.
 - If you change any file later, bump VERSION in sw.js so installed copies
   pick the new one up.
+- His log lives in localStorage under the key "salah.log". The stored shape
+  carries a version (v2: sunnah are counts, not ticks; v1 logs upgrade in
+  place on first load). If the shape ever changes again, keep the migration
+  in js/store.js and bump SCHEMA_VERSION there so an existing log is upgraded,
+  never replaced.
