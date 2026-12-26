@@ -1,6 +1,7 @@
 // stats.js — pure counting over the log. No DOM, no storage.
 
-import { PRAYERS, addDays, monthEnd, monthStart, daysBetween } from './dates.js';
+import { PRAYERS, addDays, monthEnd, monthStart, daysBetween, weekdayOf } from './dates.js';
+import { SUNNAH_KEYS } from './store.js';
 
 function blankPrayerBucket() {
   return { prayed: 0, missed: 0, owed: 0, madeUp: 0, jamaa: 0, alone: 0, ontime: 0, late: 0 };
@@ -167,4 +168,50 @@ export function monthOfYear(state, year, today) {
     out.push({ monthKey: key, totals: s.totals, empty: s.empty });
   }
   return out;
+}
+
+
+// ---------------------------------------------------------------------------
+// Sunnah counts. No targets, no denominators: only how many were prayed.
+// ---------------------------------------------------------------------------
+
+/** The Saturday that starts the week containing key (the week starts Saturday). */
+export function weekStart(key) {
+  const back = (weekdayOf(key) + 1) % 7;
+  return addDays(key, -back);
+}
+
+/** Known sunnah ids: the built-in ones plus whatever he added himself. */
+export function sunnahIds(state) {
+  return [...SUNNAH_KEYS, ...((state && state.customSunnah) || []).map((c) => c.id)];
+}
+
+/** Total sunnah recorded in an inclusive range, and the count for each sunnah. */
+export function sunnahTotals(state, fromKey, toKey) {
+  const ids = sunnahIds(state);
+  const byId = {};
+  for (const id of ids) byId[id] = 0;
+  let total = 0;
+  const days = (state && state.days) || {};
+  for (const key of Object.keys(days)) {
+    if (key < fromKey || key > toKey) continue;
+    const n = days[key] && days[key].n;
+    if (!n) continue;
+    for (const id of ids) {
+      const value = n[id];
+      if (typeof value === 'number' && value > 0) {
+        byId[id] += value;
+        total += value;
+      }
+    }
+  }
+  return { total, byId };
+}
+
+/** Per-sunnah counts for a range, biggest first. */
+export function sunnahBreakdown(state, fromKey, toKey) {
+  const { byId } = sunnahTotals(state, fromKey, toKey);
+  return Object.keys(byId)
+    .map((id) => ({ id, count: byId[id] }))
+    .sort((a, b) => b.count - a.count);
 }
