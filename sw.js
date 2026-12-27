@@ -1,5 +1,5 @@
 // sw.js — the app shell, cached so it opens with no network.
-const VERSION = 'salah-v2';
+const VERSION = 'salah-v3';
 const SHELL = [
   './',
   './index.html',
