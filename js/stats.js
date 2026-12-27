@@ -215,3 +215,19 @@ export function sunnahBreakdown(state, fromKey, toKey) {
     .map((id) => ({ id, count: byId[id] }))
     .sort((a, b) => b.count - a.count);
 }
+
+/** Whether any day of the log falls inside an inclusive range. */
+export function hasDayInRange(state, fromKey, toKey) {
+  const days = (state && state.days) || {};
+  for (const key of Object.keys(days)) {
+    if (key >= fromKey && key <= toKey) return true;
+  }
+  return false;
+}
+
+/** The oldest day in the log, or null when it is empty. */
+export function firstDayKey(state) {
+  const keys = Object.keys((state && state.days) || {});
+  if (!keys.length) return null;
+  return keys.reduce((a, b) => (a < b ? a : b));
+}
