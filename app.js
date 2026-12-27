@@ -19,6 +19,9 @@ const APP = {
   confirmClear: false,
   confirmRemove: null,
   sunnahError: null,
+  sunnahMode: 'month',
+  sunnahMonth: null,
+  sunnahYear: null,
   notice: null,
   lastExport: null,
   installEvent: null,
@@ -371,16 +374,34 @@ function statsView() {
   }).join('');
 
   // Sunnah are counted, never scored: totals only, no targets or percentages.
-  const sunnahMonthFrom = D.monthStart(APP.today);
+  const todayMonth = D.monthKeyOf(APP.today);
+  const thisYear = APP.today.slice(0, 4);
   const sunnahDay = S.sunnahDayTotal(APP.data, APP.today);
   const sunnahWeek = ST.sunnahTotals(APP.data, ST.weekStart(APP.today), APP.today).total;
-  const sunnahMonth = ST.sunnahTotals(APP.data, sunnahMonthFrom, APP.today).total;
-  const breakdown = ST.sunnahBreakdown(APP.data, sunnahMonthFrom, APP.today)
+  const sunnahMonth = ST.sunnahTotals(APP.data, D.monthStart(APP.today), APP.today).total;
+  const sunnahYear = ST.sunnahTotals(APP.data, `${thisYear}-01-01`, APP.today).total;
+
+  // The browser underneath looks at any earlier month or year.
+  const byYear = APP.sunnahMode === 'year';
+  const periodFrom = byYear ? `${APP.sunnahYear}-01-01` : `${APP.sunnahMonth}-01`;
+  const periodTo = byYear ? `${APP.sunnahYear}-12-31` : D.monthEnd(`${APP.sunnahMonth}-01`);
+  const periodTotal = ST.sunnahTotals(APP.data, periodFrom, periodTo).total;
+  const breakdown = ST.sunnahBreakdown(APP.data, periodFrom, periodTo)
     .filter((row) => row.count > 0)
     .map((row) => ({ ...row, name: S.sunnahName(APP.data, row.id) }))
     .filter((row) => row.name);
+  const periodHasDays = ST.hasDayInRange(APP.data, periodFrom, periodTo);
+  const oldest = ST.firstDayKey(APP.data);
+  const canGoBack = !!oldest && oldest < periodFrom;
+  const canGoForward = byYear ? APP.sunnahYear < thisYear : APP.sunnahMonth < todayMonth;
+  const periodTitle = byYear ? `سنة ${APP.sunnahYear}` : D.gregMonthLabel(APP.sunnahMonth);
+  const periodSub = byYear ? 'من يناير لـ ديسمبر' : D.hijriSpanLabel(APP.sunnahMonth);
+  const emptyLine = periodHasDays
+    ? `مفيش سنة مسجلة في ${byYear ? 'السنة' : 'الشهر'} ده.`
+    : 'مفيش تسجيل في الفترة دي.';
 
-  const sunnahStats = `<div class="section-head section-head--split"><h2>السنن</h2><span class="section-head__hint">عدد المرات، من غير أهداف</span></div>
+  const sunnahStats = `<div class="sunnah-panel">
+    <div class="section-head section-head--split"><h2>السنن</h2><span class="section-head__hint">عدد المرات، من غير أهداف</span></div>
     <div class="statgrid">
       <div class="statcard">
         <div class="statcard__label">سنن النهارده</div>
@@ -391,19 +412,42 @@ function statsView() {
         <div class="statcard__value">${sunnahWeek}<small>${sunnahWeek === 1 ? 'سنة' : 'سنن'}</small></div>
         <div class="statcard__note">من السبت</div>
       </div>
-      <div class="statcard statcard--wide">
+      <div class="statcard">
         <div class="statcard__label">الشهر ده</div>
         <div class="statcard__value">${sunnahMonth}<small>${sunnahMonth === 1 ? 'سنة' : 'سنن'}</small></div>
-        <div class="statcard__note">${D.gregMonthLabel(D.monthKeyOf(APP.today))}</div>
+        <div class="statcard__note">${D.gregMonthLabel(todayMonth)}</div>
+      </div>
+      <div class="statcard">
+        <div class="statcard__label">السنة دي</div>
+        <div class="statcard__value">${sunnahYear}<small>${sunnahYear === 1 ? 'سنة' : 'سنن'}</small></div>
+        <div class="statcard__note">${thisYear}</div>
       </div>
     </div>
-    <div class="section-head"><h2>تفصيل الشهر ده</h2></div>
+
+    <div class="segments segments--tight">
+      <button data-act="sunnah-mode" data-val="month" aria-pressed="${!byYear}">شهر</button>
+      <button data-act="sunnah-mode" data-val="year" aria-pressed="${byYear}">سنة</button>
+    </div>
+    <div class="cal-head cal-head--sunnah">
+      <button class="iconbtn" data-act="sunnah-prev" aria-label="${byYear ? 'السنة اللي فاتت' : 'الشهر اللي فات'}"${canGoBack ? '' : ' disabled'}>${ICONS.chevronRight}</button>
+      <div class="cal-head__title">
+        <h1>${periodTitle}</h1>
+        <p>${periodSub}</p>
+      </div>
+      <button class="iconbtn" data-act="sunnah-next" aria-label="${byYear ? 'السنة اللي جاية' : 'الشهر اللي جاي'}"${canGoForward ? '' : ' disabled'}>${ICONS.chevronLeft}</button>
+    </div>
+
+    <div class="section-head section-head--split sunnah-period-head">
+      <h2>تفصيل ${byYear ? 'السنة' : 'الشهر'}</h2>
+      ${breakdown.length ? `<span class="section-head__hint sunnah-period-total">${periodTotal} ${periodTotal === 1 ? 'سنة' : 'سنن'}</span>` : ''}
+    </div>
     ${breakdown.length
       ? `<div class="sunnah-stats">${breakdown.map((row) => `<div class="sunnah-stat">
           <span class="sunnah-stat__name">${esc(row.name)}</span>
           <span class="sunnah-stat__count">${row.count}</span>
         </div>`).join('')}</div>`
-      : '<p class="empty">لسه مفيش سنة مسجلة الشهر ده.</p>'}`;
+      : `<p class="empty">${emptyLine}</p>`}
+  </div>`;
 
   return `<div class="segments">${segments}</div>
   <div class="statgrid">
@@ -817,6 +861,36 @@ function handleAction(act, el) {
       APP.range = el.dataset.val;
       render();
       break;
+    case 'sunnah-mode': {
+      const mode = el.dataset.val;
+      if (mode === APP.sunnahMode) break;
+      if (mode === 'year') {
+        APP.sunnahYear = APP.sunnahMonth.slice(0, 4);
+      } else {
+        APP.sunnahMonth = APP.sunnahYear === APP.today.slice(0, 4)
+          ? D.monthKeyOf(APP.today)
+          : `${APP.sunnahYear}-12`;
+      }
+      APP.sunnahMode = mode;
+      render();
+      break;
+    }
+    case 'sunnah-prev':
+      if (APP.sunnahMode === 'year') APP.sunnahYear = String(Number(APP.sunnahYear) - 1);
+      else APP.sunnahMonth = D.addMonths(APP.sunnahMonth, -1);
+      render();
+      break;
+    case 'sunnah-next': {
+      if (APP.sunnahMode === 'year') {
+        const next = String(Number(APP.sunnahYear) + 1);
+        if (next <= APP.today.slice(0, 4)) APP.sunnahYear = next;
+      } else {
+        const next = D.addMonths(APP.sunnahMonth, 1);
+        if (next <= D.monthKeyOf(APP.today)) APP.sunnahMonth = next;
+      }
+      render();
+      break;
+    }
     case 'toggle-setting': {
       const val = el.dataset.val;
       APP.data.settings[val] = !APP.data.settings[val];
@@ -929,6 +1003,8 @@ function boot() {
   APP.today = D.todayKey();
   APP.day = APP.today;
   APP.month = D.monthKeyOf(APP.today);
+  APP.sunnahMonth = D.monthKeyOf(APP.today);
+  APP.sunnahYear = APP.today.slice(0, 4);
   APP.clock = D.clockCheck(APP.data, APP.today);
   render();
 
