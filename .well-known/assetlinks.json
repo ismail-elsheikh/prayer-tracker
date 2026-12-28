@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ismail.prayertracker",
+      "sha256_cert_fingerprints": [
+        "87:2B:60:9E:5A:95:2F:BD:0D:F5:6E:0D:A8:0A:D9:F6:09:08:FC:37:49:A9:87:A2:1E:7C:13:11:D1:A5:33:7C"
+      ]
+    }
+  }
+]
