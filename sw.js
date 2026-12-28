@@ -1,5 +1,5 @@
 // sw.js — the app shell, cached so it opens with no network.
-const VERSION = 'salah-v4';
+const VERSION = 'salah-v5';
 const SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const SHELL = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
+  './privacy.html',
 ];
 
 self.addEventListener('install', (event) => {
